@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Simple Weather Forecast</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#1e6bff">
+<link rel="icon" href="icon-192.png">
+<style>
+:root{--bg1:#1e90ff;--bg2:#7b2ff7;--card:rgba(255,255,255,.18);--text:#fff}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{min-height:100%}
+body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--text);
+background:linear-gradient(160deg,var(--bg1),var(--bg2));background-attachment:fixed;
+padding:max(16px,env(safe-area-inset-top)) 16px max(16px,env(safe-area-inset-bottom));transition:background .6s}
+.container{max-width:440px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
+.search-box{display:flex;background:#fff;border-radius:40px;padding:5px;box-shadow:0 6px 20px rgba(0,0,0,.2)}
+.search-box input{flex:1;border:0;outline:0;background:transparent;padding:10px 16px;font-size:16px;color:#223;min-width:0}
+.search-box button{border:0;background:#1e6bff;color:#fff;font-weight:600;font-size:16px;padding:10px 22px;border-radius:30px;cursor:pointer}
+.search-box button:focus-visible,.loc:focus-visible{outline:3px solid #ffd54a;outline-offset:2px}
+.loc{align-self:flex-start;background:var(--card);border:0;color:#fff;padding:8px 14px;border-radius:20px;font-size:14px;cursor:pointer}
+.weather-card{background:var(--card);backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.3);border-radius:24px;padding:22px}
+.top{display:flex;justify-content:space-between;align-items:center}
+.city{font-size:24px;font-weight:600}
+.temp{font-size:76px;font-weight:700;line-height:1.05}
+.desc{font-size:20px;opacity:.95}
+.icon{font-size:88px;line-height:1}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);margin-top:20px;padding-top:16px;border-top:1px solid rgba(255,255,255,.35);text-align:center}
+.stats div+div{border-left:1px solid rgba(255,255,255,.3)}
+.stats b{display:block;font-size:18px}
+.stats span{font-size:13px;opacity:.85}
+.forecast{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.day{background:rgba(255,255,255,.88);color:#1b2a4a;border-radius:18px;padding:14px 6px;text-align:center}
+.day .d{font-weight:600}.day .i{font-size:38px;margin:4px 0}.day .hi{font-weight:700;font-size:18px}.day .lo{opacity:.7}
+.msg{text-align:center;padding:12px;background:rgba(0,0,0,.25);border-radius:14px}
+.hidden{display:none}
+.credit{font-size:12px;text-align:center;opacity:.75}
+.credit a{color:#fff}
+@media (prefers-reduced-motion:reduce){body{transition:none}}
+</style>
+</head>
+<body>
+<div class="container">
+  <div class="search-box">
+    <input id="city" type="text" placeholder="Enter city..." aria-label="City name" autocomplete="off">
+    <button id="searchBtn">Search</button>
+  </div>
+  <button class="loc" id="locBtn">Use my location</button>
+  <div id="msg" class="msg hidden" role="status"></div>
+  <div id="card" class="weather-card hidden">
+    <div class="top">
+      <div>
+        <div class="city" id="cName"></div>
+        <div class="temp" id="cTemp"></div>
+        <div class="desc" id="cDesc"></div>
+      </div>
+      <div class="icon" id="cIcon" aria-hidden="true"></div>
+    </div>
+    <div class="stats">
+      <div><b id="cHum"></b><span>Humidity</span></div>
+      <div><b id="cWind"></b><span>Wind</span></div>
+      <div><b id="cFeels"></b><span>Feels like</span></div>
+    </div>
+  </div>
+  <div id="forecast" class="forecast"></div>
+  <p class="credit">Weather data by <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a></p>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+const CODES={0:["Clear sky","☀️"],1:["Mostly clear","🌤️"],2:["Partly cloudy","⛅"],3:["Overcast","☁️"],
+45:["Fog","🌫️"],48:["Fog","🌫️"],51:["Light drizzle","🌦️"],53:["Drizzle","🌦️"],55:["Heavy drizzle","🌧️"],
+61:["Light rain","🌦️"],63:["Rain","🌧️"],65:["Heavy rain","🌧️"],71:["Light snow","🌨️"],73:["Snow","🌨️"],75:["Heavy snow","❄️"],
+80:["Rain showers","🌦️"],81:["Rain showers","🌧️"],82:["Violent showers","⛈️"],95:["Thunderstorm","⛈️"],96:["Thunderstorm, hail","⛈️"],99:["Thunderstorm, hail","⛈️"]};
+const info=c=>CODES[c]||["Unknown","🌡️"];
+const THEMES={clear:["#1e90ff","#7b2ff7"],cloud:["#5b7a99","#3d4f7c"],rain:["#2c3e63","#4a3f8f"],snow:["#7fa6c9","#9b8ad6"],storm:["#232a45","#5a2d82"]};
+function theme(c){const k=c<=1?"clear":c<=3||c<=48?"cloud":c<=65||(c>=80&&c<=82)?"rain":c<=77?"snow":"storm";
+  document.documentElement.style.setProperty("--bg1",THEMES[k][0]);document.documentElement.style.setProperty("--bg2",THEMES[k][1]);}
+function show(t){const m=$("msg");m.textContent=t;m.classList.toggle("hidden",!t)}
+async function load(lat,lon,name){
+  show("Loading...");let offline=false;
+  try{
+    const u=`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}`+
+    `&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m`+
+    `&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=4`;
+    let d;try{const r=await fetch(u);if(!r.ok)throw 0;d=await r.json();try{localStorage.setItem("cache",JSON.stringify({name,d}))}catch(e){}}catch(e){let sv=null;try{sv=JSON.parse(localStorage.getItem("cache"))}catch(x){}if(!sv)throw e;d=sv.d;name=sv.name;offline=true}const c=d.current;
+    const [desc,icon]=info(c.weather_code);
+    $("cName").textContent=name;$("cTemp").textContent=Math.round(c.temperature_2m)+"°C";
+    $("cDesc").textContent=desc;$("cIcon").textContent=icon;
+    $("cHum").textContent=Math.round(c.relative_humidity_2m)+"%";
+    $("cWind").textContent=Math.round(c.wind_speed_10m)+" km/h";
+    $("cFeels").textContent=Math.round(c.apparent_temperature)+"°C";
+    theme(c.weather_code);
+    $("forecast").innerHTML="";
+    for(let i=1;i<4;i++){
+      const dt=new Date(d.daily.time[i]+"T00:00");
+      const el=document.createElement("div");el.className="day";
+      el.innerHTML=`<div class="d"></div><div class="i"></div><div class="hi"></div><div class="lo"></div>`;
+      el.children[0].textContent=dt.toLocaleDateString("en",{weekday:"short"});
+      el.children[1].textContent=info(d.daily.weather_code[i])[1];
+      el.children[2].textContent=Math.round(d.daily.temperature_2m_max[i])+"°C";
+      el.children[3].textContent=Math.round(d.daily.temperature_2m_min[i])+"°C";
+      $("forecast").appendChild(el);
+    }
+    $("card").classList.remove("hidden");show(offline?"You are offline. Showing the last saved weather.":"");
+    try{localStorage.setItem("last",JSON.stringify({lat,lon,name}))}catch(e){}
+  }catch(e){show("Could not load weather. Check your internet connection and try again.")}
+}
+async function getWeather(){
+  const q=$("city").value.trim();
+  if(!q){show("Please enter a city name.");return}
+  show("Searching...");
+  try{
+    const r=await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=1&language=en`);
+    const d=await r.json();
+    if(!d.results||!d.results.length){show("City not found. Check the spelling and try again.");return}
+    const p=d.results[0];load(p.latitude,p.longitude,p.name+(p.country?", "+p.country:""));
+  }catch(e){show("Could not search. Check your internet connection and try again.")}
+}
+function useLocation(){
+  if(!navigator.geolocation){show("Location is not available on this device.");return}
+  show("Getting your location...");
+  navigator.geolocation.getCurrentPosition(
+    p=>load(p.coords.latitude,p.coords.longitude,"Your location"),
+    ()=>show("Location permission denied. Search for a city instead."),
+    {timeout:10000});
+}
+$("searchBtn").onclick=getWeather;
+$("locBtn").onclick=useLocation;
+$("city").addEventListener("keydown",e=>{if(e.key==="Enter")getWeather()});
+let last=null;try{last=JSON.parse(localStorage.getItem("last"))}catch(e){}
+last?load(last.lat,last.lon,last.name):load(51.5072,-0.1276,"London, United Kingdom");
+if("serviceWorker" in navigator){window.addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}))}
+</script>
+</body>
+</html>
